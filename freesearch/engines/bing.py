@@ -11,6 +11,22 @@ from .base import Engine, RequestSpec, first, node_text, parse_html, split_date_
 
 SAFE = {"strict": "strict", "moderate": "moderate", "off": "off"}
 
+# Bing sometimes answers with its own product pages instead of web results: the homepage,
+# /webhp, rewards.bing.com, microsoft.com/en-<cc>/bing/. Reproducible for queries that
+# contain the word "bing" and intermittent for others. These are never the answer.
+HOUSE_PATHS = ("/webhp", "/search", "/images", "/maps", "/news", "/videos", "/copilot", "/chat")
+
+
+def is_house_page(url: str) -> bool:
+    """True for Bing/Microsoft product pages that leak into b_algo as results."""
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    if host in ("www.bing.com", "bing.com", "global.bing.com") and parsed.path in ("", "/") + HOUSE_PATHS:
+        return True
+    if host == "rewards.bing.com" or host == "bingapp.microsoft.com" or host == "explore.microsoft.com":
+        return True
+    return host in ("www.microsoft.com", "microsoft.com") and "/bing" in parsed.path
+
 
 def unwrap_bing(href: str) -> str:
     """https://www.bing.com/ck/a?...&u=a1<base64url> -> original URL."""
@@ -59,6 +75,8 @@ class Bing(Engine):
                 continue
             url = unwrap_bing(a.get("href", ""))
             if not url.startswith("http") or "bing.com/aclick" in url:
+                continue
+            if is_house_page(url):
                 continue
             p = first(item.xpath(".//div[contains(@class,'b_caption')]//p"), item.xpath(".//p"))
             date, snippet = split_date_prefix(node_text(p))

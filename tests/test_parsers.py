@@ -6,6 +6,7 @@ import pytest
 
 from freesearch.engines import EngineBlocked, build_engines
 from freesearch.engines.base import split_date_prefix, split_region
+from freesearch.engines.bing import is_house_page
 from freesearch.http import Response
 from freesearch.models import SearchRequest
 
@@ -36,6 +37,24 @@ def test_bing_unwraps_redirects_and_skips_ads():
     ]
     assert res[1].published_date == "20 Jun 2026"
     assert res[1].content.startswith("FastAPI is a modern")
+
+
+def test_bing_drops_house_pages():
+    # Bing answers queries containing "bing" with its own product pages instead of web results.
+    res = ENGINES["bing"].parse(load("bing_house.html"), REQ)
+    assert res
+    for r in res:
+        assert not r.url.startswith("https://www.bing.com/")
+        assert "microsoft.com" not in r.url or "/bing" not in r.url
+
+
+def test_is_house_page():
+    assert is_house_page("https://www.bing.com/")
+    assert is_house_page("https://www.bing.com/webhp")
+    assert is_house_page("https://rewards.bing.com/")
+    assert is_house_page("https://www.microsoft.com/en-ca/bing/?msockid=x")
+    assert not is_house_page("https://fastapi.tiangolo.com/tutorial/")
+    assert not is_house_page("https://www.microsoft.com/en-us/microsoft-365")
 
 
 def test_brave():
