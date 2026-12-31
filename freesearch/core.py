@@ -29,6 +29,9 @@ class EngineHealth:
     requests: int = 0
     successes: int = 0
     latencies: list[int] = field(default_factory=list)
+    # Floor for a blocked-engine cooldown. Brave releases a 429 in ~90 s, so backing off
+    # for 60/120/240 s keeps it parked long after the block is gone.
+    block_cooldown: float = 0.0
 
     def available(self) -> bool:
         return time.monotonic() >= self.cooldown_until
@@ -46,7 +49,7 @@ class EngineHealth:
         self.requests += 1
         self.last_error = error
         if blocked:
-            delay = min(60 * 2 ** (self.failures - 1), 1800)
+            delay = max(min(60 * 2 ** (self.failures - 1), 1800), self.block_cooldown)
         elif self.failures >= 3:
             delay = min(15 * 2 ** (self.failures - 3), 600)
         else:
@@ -77,7 +80,10 @@ class FreeSearch:
         self.settings = settings or Settings.from_env()
         self.client = HttpClient(self.settings.proxies, timeout=self.settings.timeout)
         self.engines: dict[str, Engine] = build_engines(self.settings.searxng_url)
-        self.health: dict[str, EngineHealth] = {name: EngineHealth() for name in self.engines}
+        self.health: dict[str, EngineHealth] = {
+            name: EngineHealth(block_cooldown=getattr(engine, "block_cooldown", 0.0))
+            for name, engine in self.engines.items()
+        }
         self.cache = make_cache(self.settings.redis_url, self.settings.cache_size)
 
     async def __aenter__(self) -> FreeSearch:
