@@ -46,6 +46,19 @@ def test_brave():
     assert res[1].published_date == "20 June 2026"
 
 
+def test_brave_resolves_go_links_per_item():
+    # Brave links through /go/v1/<token>; the real URL is the item's own <cite>, not the first on the page.
+    res = ENGINES["brave"].parse(load("brave_go.html"), REQ)
+    assert [r.url for r in res] == ["https://apisylux.com", "https://reddit.com"]
+    assert res[0].title == "WireGuard Handshake Did Not Complete: Fix"
+    assert res[1].content == ""
+
+
+def test_brave_ignores_go_link_without_cite():
+    html = '<html><body><div data-type="web"><a class="l1" href="/go/v1/x">t</a></div></body></html>'
+    assert ENGINES["brave"].parse(html, REQ) == []
+
+
 def test_yahoo_unwraps_ru_and_picks_title_span():
     res = ENGINES["yahoo"].parse(load("yahoo.html"), REQ)
     assert res[0].url == "https://fastapi.tiangolo.com/tutorial/"

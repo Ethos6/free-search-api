@@ -10,8 +10,10 @@ Keeping them pure makes every parser unit-testable against saved HTML.
 
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -48,6 +50,9 @@ class Engine:
     experimental: ClassVar[bool] = False
     #  Substrings that mean "you are being blocked".
     block_markers: ClassVar[tuple[str, ...]] = ()
+    # Minimum seconds between two requests to this engine. 0 means no pacing.
+    # Brave throttles by rate (200 x4 at 1 s spacing, 200 x8 at 5 s), so it needs a floor.
+    min_interval: ClassVar[float] = 0.0
 
     def build(self, req: SearchRequest) -> RequestSpec:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -70,6 +75,7 @@ class Engine:
                 raise EngineBlocked(f"block page detected ({marker!r})")
 
     async def search(self, client: HttpClient, req: SearchRequest) -> list[Result]:
+        await self._pace()
         spec = self.build(req)
         resp = await client.request(
             spec.method,
@@ -87,8 +93,22 @@ class Engine:
             r.position = i
         return results
 
+    async def _pace(self) -> None:
+        """Wait until ``min_interval`` has passed since this engine's last request."""
+        if not self.min_interval:
+            return
+        last = _LAST_CALL.get(self.name)
+        if last is not None:
+            wait = self.min_interval - (time.monotonic() - last)
+            if wait > 0:
+                await asyncio.sleep(wait)
+        _LAST_CALL[self.name] = time.monotonic()
+
 
 # --------------------------------------------------------------------------- helpers
+
+# Last request time per engine name, for min_interval pacing.
+_LAST_CALL: dict[str, float] = {}
 
 _WS = re.compile(r"\s+")
 _TAG = re.compile(r"<[^>]+>")
